@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WEAPONS } from './weapons.js';
-import { bakeStatic, pictureUv } from './bake.js';
+import { bakeStatic, pictureUv, rounded } from './bake.js';
 
 // hand = where the right palm sits, fore = left palm, muzzle, sight = height of the sight line, rail = where an optic goes.
 export const FIT = {
@@ -36,8 +36,8 @@ export async function loadGuns(progress = () => {}) {
     if (WEAPONS[k]?.optic) root.traverse(o => { if (/^(Rear|Front)_Sights$/.test(o.name)) o.scale.setScalar(0.001); if (o.isMesh && WEAPONS[k].optic === 'reddot' && /Glass|Lens|White|Light/i.test(o.material.name)) o.visible = false; }); // irons folded away under an optic
     root.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(root, true), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), L = Math.max(size.y, size.z), at = v => [(c.z - v.z) / L + 0.5, (v.y - c.y) / L + 0.5], w = new THREE.Vector3();
     root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; if (o.material.name !== 'done') { o.material = o.material.clone(); o.material.metalness = 0.35; o.material.roughness = 0.5; if (!o.material.map) o.material.color.lerp(new THREE.Color('#9aa0a6'), 0.07); if (WEAPONS[k]?.optic === 'reddot' && /Blue/.test(o.material.name)) { o.material.color.set('#ff2a18'); o.material.emissive.set('#ff2010'); } }
-      let i = 0; o.geometry = o.geometry.clone(); o.userData.uv = o.geometry.attributes.uv; o.userData.pic = pictureUv(o.geometry, () => at(o.getVertexPosition(i++, w).applyMatrix4(o.matrixWorld))); o.userData.look = { map: o.material.map, color: o.material.color.clone() }; });
-    const still = bakeStatic(root); still.setAttribute('uv', pictureUv(still, at)); out[k] = { root, still };
+      let i = 0; o.geometry.computeBoundingSphere(); o.geometry = rounded(o.geometry, 46, 0.00025 / o.getWorldScale(w).x); o.userData.uv = o.geometry.attributes.uv; o.userData.pic = pictureUv(o.geometry, () => at(o.getVertexPosition(i++, w).applyMatrix4(o.matrixWorld))); o.userData.look = { map: o.material.map, color: o.material.color.clone() }; });
+    const still = rounded(bakeStatic(root), 46); still.setAttribute('uv', pictureUv(still, at)); out[k] = { root, still };
   })); return out;
 }
 // Wraps a weapon in a picture, or puts its own colours back when there is none.

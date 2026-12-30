@@ -1,12 +1,16 @@
 // node test.js : plays whole matches without graphics and checks the rules that would ruin the game if wrong.
 import assert from 'node:assert';
-import { W, D, heightAt, SPAWNS } from './map.js';
+import { MAPS, useMap, W, D, heightAt, SPAWNS, SITES } from './map.js';
 import { WEAPONS } from './weapons.js';
-import { newMatch, step, idle, castWorld, clear, findPath, openCells, hurt, gunOf, eyeY, KILLS_TO_WIN } from './sim.js';
+import { newMatch, step, idle, castWorld, clear, findPath, openCells, hurt, gunOf, eyeY, KILLS_TO_WIN, ROUNDS_TO_WIN } from './sim.js';
 const near = (a, b, e = 0.02) => assert(Math.abs(a - b) < e, `${a} should be ${b}`), DT = 1 / 60;
 
-for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) assert.equal(heightAt(x, z), heightAt(W - 1 - x, D - 1 - z), 'map must be fair');
-for (const s of SPAWNS.flat()) assert.equal(heightAt(s.x, s.z), 0, 'spawn inside a wall');
+for (const id in MAPS) {
+  useMap(id); for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) assert.equal(heightAt(x, z), heightAt(W - 1 - x, D - 1 - z), 'map must be fair');
+  for (const s of SPAWNS.flat()) assert.equal(heightAt(s.x, s.z), 0, 'spawn inside a wall on ' + id);
+  for (const [x, z] of SITES.flat()) { assert(heightAt(x, z) === 0, 'bomb site blocked on ' + id); for (const t of [0, 1]) assert(findPath(SPAWNS[t][0].x, SPAWNS[t][0].z, x, z).length > 5, 'no way to a bomb site on ' + id); }
+}
+useMap('dust');
 near(castWorld(5, 1.6, 28, -1, 0, 0, 99).t, 3); near(castWorld(5, 1.6, 28, 0, -1, 0, 99).t, 1.6); assert(clear([5, 1.6, 28], [9, 1.6, 28])); assert(!clear([5, 1.6, 22], [20, 1.6, 22]), 'saw through a wall');
 assert(findPath(4, 28, 68, 28).length > 50); assert(findPath(4, 28, 25.5, 4.5).length, 'balcony unreachable');
 
@@ -21,16 +25,28 @@ m = newMatch({ perTeam: 1 }); const [a, b] = m.ents; b.bot = false; Object.assig
 { let shots = 0; while (b.alive && shots < 400) { b.x = 8.5; b.z = 30; step(m, { ...idle(), yaw: 0, pitch: -0.03, fire: true, aim: true }, DT); shots++; } assert(!b.alive && a.kills === 1 && m.score[0] === 1, 'aimed fire must kill'); }
 m = solo(); m.player.hp = 40; m.player.hurtAt = m.clock; run(m, {}, 8); assert.equal(m.player.hp, 100);
 
-// Full bot matches, with the player's body driven by nobody.
-let wins = [0, 0];
-for (const level of ['easy', 'normal', 'hard']) for (let g = 0; g < 2; g++) {
-  const m = newMatch({ level }), used = {}, still = new Map(); let t = 0, maxStill = 0; m.player.bot = true; m.player.brain = { path: [], think: 0 };
-  while (!m.over && t < 500) {
+// Bomb rules: planting, defusing and the blast, by hand.
+{
+  const setup = () => { const m = newMatch({ perTeam: 1, mode: 'bomb' }), [a, b] = m.ents; b.bot = false; assert.equal(m.atk, 0); assert.equal(m.bomb.by, a); const [x, z] = SITES[1][0]; Object.assign(a, { x, z }); Object.assign(b, { x: 60, z: 28 }); return m; };
+  let m = setup(); run(m, { use: true }, 2); assert.equal(m.bomb.state, 'carried'); run(m, {}, 0.1); run(m, { use: true }, 2); assert.equal(m.bomb.state, 'carried', 'letting go must start the plant again'); run(m, { use: true }, 1.4); assert.equal(m.bomb.state, 'planted');
+  const boom = setup(); run(boom, { use: true }, 3.4); Object.assign(boom.player, { x: 5, z: 28 }); run(boom, {}, 40.2); assert.deepEqual(boom.score, [1, 0]); assert.equal(boom.round.why, 'Target destroyed');
+  const d = m.ents[1]; m.player.alive = false; m.player = d; Object.assign(d, { x: m.bomb.x + 1, z: m.bomb.z }); run(m, {}, 0.2); assert.equal(m.round.phase, 'live', 'a planted bomb outlives the attackers'); run(m, { use: true }, 5.2); assert.deepEqual(m.score, [0, 1]); assert.equal(m.bomb.state, 'defused');
+  run(m, {}, 6); assert.equal(m.round.n, 2); assert(m.ents.every(e => e.alive), 'everyone is back next round');
+  m = setup(); run(m, {}, 106); assert.deepEqual(m.score, [0, 1], 'defenders win on time');
+  m = newMatch({ perTeam: 1, minutes: 0.05 }); m.ents[1].bot = false; run(m, {}, 4); assert(m.over && m.time === 0, 'the match clock ends the game');
+}
+
+// Full bot matches on every map, in both modes, with the player's body driven by a bot too.
+// Give map names to run only those: node test.js dust snow
+const wins = [0, 0], ids = process.argv.slice(2).filter(a => a in MAPS);
+for (const id of ids.length ? ids : Object.keys(MAPS)) for (const [mode, level] of [['tdm', 'normal'], ['bomb', 'hard']]) {
+  useMap(id); const m = newMatch({ level, mode, minutes: 10 }), used = {}, why = {}, still = new Map(); let t = 0, maxStill = 0; m.player.bot = true; m.player.brain = { path: [], think: 0 };
+  while (!m.over && t < 800) {
     step(m, idle(), DT); t += DT;
     for (const e of m.ents) if (e.alive) { assert(Number.isFinite(e.x + e.y + e.z + e.yaw + e.pitch), 'NaN'); assert(e.y >= heightAt(e.x, e.z) - 0.01, `inside the ground at ${e.x},${e.z}`); assert(e.y < 6, 'on a roof'); assert(e.ammo.every(v => v >= 0) && e.spare.every(v => v >= 0)); const s = still.get(e) || [e.x, e.z, t]; if (Math.hypot(e.x - s[0], e.z - s[1]) > 1) still.set(e, [e.x, e.z, t]); else { still.set(e, s); maxStill = Math.max(maxStill, t - s[2]); } } else still.delete(e);
-    for (const v of m.events) if (v.type === 'kill') used[v.gun || 'fall'] = (used[v.gun || 'fall'] || 0) + 1; m.events.length = 0;
+    for (const v of m.events) { if (v.type === 'kill') used[v.gun || 'fall'] = (used[v.gun || 'fall'] || 0) + 1; if (v.type === 'roundover') why[v.why] = (why[v.why] || 0) + 1; } m.events.length = 0;
   }
-  assert(m.over); assert(m.score[0] + m.score[1] > 25, 'bots never fight'); wins[m.score[0] > m.score[1] ? 0 : 1]++;
-  console.log(level.padEnd(7), m.score.join('-'), `${t.toFixed(0)} s, longest standstill ${maxStill.toFixed(1)} s`, JSON.stringify(used));
+  assert(m.over); if (mode === 'tdm') { assert(m.score[0] + m.score[1] > 25, 'bots never fight'); assert(maxStill < 15, 'a bot got stuck'); } else assert(Math.max(...m.score) === ROUNDS_TO_WIN || m.time === 0); wins[m.score[0] > m.score[1] ? 0 : 1]++;
+  console.log(id.padEnd(5), mode.padEnd(5), m.score.join('-').padEnd(6), `${t.toFixed(0)} s, standstill ${maxStill.toFixed(1)} s`, JSON.stringify(mode === 'bomb' ? why : used));
 }
 console.log('ok, wins', wins.join('-'));

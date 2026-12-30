@@ -1,0 +1,13 @@
+{
+  "name": "dust-line",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@fontsource/rajdhani": "^6.0.0",
+    "three": "^0.188.0"
+  }
+}

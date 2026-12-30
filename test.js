@@ -50,3 +50,8 @@ for (const id of ids.length ? ids : Object.keys(MAPS)) for (const [mode, level] 
   console.log(id.padEnd(5), mode.padEnd(5), m.score.join('-').padEnd(6), `${t.toFixed(0)} s, standstill ${maxStill.toFixed(1)} s`, JSON.stringify(mode === 'bomb' ? why : used));
 }
 console.log('ok, wins', wins.join('-'));
+
+// Smoothing a model must round it off without opening gaps: every edge still belongs to exactly two triangles.
+{ const { rounded } = await import('./bake.js'), { IcosahedronGeometry, BoxGeometry } = await import('three'), low = new IcosahedronGeometry(1, 1), g = rounded(low, 75, 0.001), p = g.attributes.position, key = i => [p.getX(i), p.getY(i), p.getZ(i)].map(v => Math.round(v * 1e4)).join(), seen = {}; let flat = 1;
+  for (let i = 0; i < p.count; i += 3) { const c = [0, 1, 2].map(k => key(i + k)); c.forEach((a, k) => { const e = [a, c[(k + 1) % 3]].sort().join('|'); seen[e] = (seen[e] || 0) + 1; }); flat = Math.min(flat, Math.hypot((p.getX(i) + p.getX(i + 1)) / 2, (p.getY(i) + p.getY(i + 1)) / 2, (p.getZ(i) + p.getZ(i + 1)) / 2)); }
+  assert.ok(Object.values(seen).every(n => n === 2), 'smoothing tore the surface'); assert.ok(p.count === low.attributes.position.count * 4 && flat > 0.95, 'smoothing did not round the ball'); assert.equal(rounded(new BoxGeometry(), 75, 0.001).attributes.position.count, 36, 'a box must keep its sharp edges'); console.log('ok, smoothing'); }

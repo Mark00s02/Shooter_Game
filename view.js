@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WEAPONS } from './weapons.js';
 import { FIT, GRIP, wrapGun } from './guns.js';
-import { bakeStatic, painted, merge } from './bake.js';
+import { bakeStatic, painted, merge, rounded } from './bake.js';
 import { flashTex } from './fx.js';
 import { clamp } from './sim.js';
 
@@ -18,7 +18,7 @@ async function loadArms() {
     lists.forEach((l, s) => { if (!l.length) return; const h = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'skinIndex', 'skinWeight']) { const A = geo.attributes[k], out = new A.array.constructor(l.length * A.itemSize); l.forEach((v, i) => { for (let c = 0; c < A.itemSize; c++) out[i * A.itemSize + c] = A.array[v * A.itemSize + c]; }); h.setAttribute(k, new THREE.BufferAttribute(out, A.itemSize, A.normalized)); }
       const m = new THREE.SkinnedMesh(h, new THREE.MeshStandardMaterial({ color: tint[o.material.name] })); m.bind(o.skeleton, o.bindMatrix); m.bindMatrixInverse.copy(o.bindMatrixInverse); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); const w = new THREE.Group(); w.add(m); w.updateMatrixWorld = () => { m.matrixWorld.copy(o.matrixWorld); }; side[s].push(bakeStatic(w)); }); });
   const fit = new THREE.Matrix4().makeRotationY(Math.PI / 2).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(new THREE.Matrix4().makeTranslation(-PALM[0], -PALM[1], -PALM[2])), mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-  return side.map(l => { const m = new THREE.Mesh(merge(l).applyMatrix4(fit), mat); m.frustumCulled = false; return m; });
+  return side.map(l => { const m = new THREE.Mesh(rounded(merge(l).applyMatrix4(fit), 70, 0.0002), mat); m.frustumCulled = false; return m; });
 }
 
 export async function loadView(guns, env, progress = () => {}) {
